@@ -1,0 +1,290 @@
+---
+title: "Covid19 - China & the Hubei Province"
+author: "Carlton Etchison"
+date: "2025-12-06"
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE)
+library(tidyverse)
+library(lubridate)
+```
+
+## Covid19 Data - Collected by Johns Hopkins
+
+```{r get_covid_data}
+url_in <- "https://raw.githubusercontent.com/CSSEGISandData/COVID-19/master/csse_covid_19_data/csse_covid_19_time_series/"
+file_names <- c(
+  "time_series_covid19_confirmed_global.csv",
+  "time_series_covid19_deaths_global.csv",
+  "time_series_covid19_confirmed_US.csv",
+  "time_series_covid19_deaths_US.csv"
+)
+urls <- str_c(url_in, file_names)
+```
+
+Reading in the data to see what we have. 
+
+```{r import_data, message=FALSE}
+global_cases <- read_csv(urls[1])
+global_deaths <- read_csv(urls[2])
+US_cases <- read_csv(urls[3])
+US_deaths <- read_csv(urls[4])
+```
+
+After looking at global_cases and global_deaths, I would like to tidy those datasets and put each variable (date, cases, deaths) in their own column. Also, I don't need Lat and Long for the analysis I'm planning, so I will get rid of those and rename Region and State to be more R-friendly. 
+
+```{r tidy_global_data}
+global_cases <- global_cases %>% pivot_longer(
+  cols = -c('Province/State', 'Country/Region', Lat, Long),
+  names_to = "date",
+  values_to = "cases"
+) %>% select(-c(Lat, Long))
+
+global_deaths <- global_deaths %>% pivot_longer(
+  cols = -c('Province/State', 'Country/Region', Lat, Long),
+  names_to = "date",
+  values_to = "deaths"
+) %>% select(-c(Lat, Long))
+```
+
+
+Transform the global data by joining cases and deaths to get a full picture in a single dataframe. Also, added a Population column from a separate set of data to provide further context in our dataset. 
+
+```{r transform_global_data}
+# Joining cases and deaths and converting date to date type
+global <- global_cases %>% full_join(global_deaths) %>% 
+  rename(Country_Region = 'Country/Region', Province_State = 'Province/State') %>% 
+  mutate(date = mdy(date))
+
+# Not interested in rows where there were no cases (Pre-covid)
+global <- global %>% filter(cases > 0)
+
+# Creating a Combined_Key with Province_State and Country_Region
+global <- global %>% unite(
+  "Combined_Key",
+  c(Province_State, Country_Region),
+  sep = ", ",
+  na.rm = TRUE,
+  remove = FALSE
+)
+
+# Adding population data for the global dataframe
+uid_lookup_url <- "https://raw.githubusercontent.com/CSSEGISandData/COVID-19/master/csse_covid_19_data/UID_ISO_FIPS_LookUp_Table.csv"
+uid <- read_csv(uid_lookup_url) %>% 
+  select(-c(Lat, Long_, Combined_Key, code3, iso2, iso3, Admin2))
+
+global <- global %>% left_join(uid, by = c("Province_State", "Country_Region")) %>%
+  select(-c(UID, FIPS)) %>%
+  select(Province_State,
+         Country_Region,
+         date,
+         cases,
+         deaths,
+         Population,
+         Combined_Key)
+
+```
+
+
+Inspecting and summarizing our global data after transformation.
+
+```{r summarize_global_data}
+global
+summary(global)
+```
+
+
+## Cases and Deaths in China and Hubei
+
+The first two visualizations are plotting the Covid cases over time for China and Hubei, respectively. As one would assume, the two variables (cases and deaths) have a positive correlation, meaning as cases increase so do deaths. Something interesting from the China plot is that it reminds us that there were two "waves" of Covid. The cases spike in early 2020 before leveling off and then spiking again in early 2022. If you remember, early 2022 was when there was a new covid variant, as it had mutated and was now infecting people at an alarming rate once again. Another interesting aspect was that the Hubei plot doesn't reveal a second wave in 2022 like China did. This could be due to a number of factors such as data collection issues or political motivations, which we will explore more in our conclusions section. 
+
+```{r visualize_global_data}
+
+# Creating dataframe for global by province
+global_by_province <- global %>%
+  group_by(Province_State, Country_Region, date) %>%
+  summarize(
+    cases = sum(cases),
+    deaths = sum(deaths),
+    Population = sum(Population)
+  ) %>% mutate(deaths_per_mill = deaths * 1000000 / Population) %>%
+  select(Province_State,
+         Country_Region,
+         date,
+         cases,
+         deaths,
+         deaths_per_mill,
+         Population) %>% ungroup()
+
+
+# Filtering our province data to be specific to China (only provinces in China)
+global_totals_china <- global_by_province %>% filter(Country_Region == 'China') %>%
+  group_by(Country_Region, date) %>%
+  summarize(
+    cases = sum(cases),
+    deaths = sum(deaths),
+    Population = sum(Population)
+  ) %>% mutate(deaths_per_mill = deaths * 1000000 / Population) %>%
+  select(Country_Region,
+         date,
+         cases,
+         deaths,
+         deaths_per_mill,
+         Population) %>% ungroup()
+
+
+# Plotting cases vs deaths in China
+global_totals_china %>% 
+  filter(cases > 0) %>% 
+  ggplot(aes(x = date, y = cases)) + 
+  geom_line(aes(color = "cases")) + 
+  geom_point(aes(color = "cases")) + 
+  geom_line(aes(y = deaths, color = "deaths")) + 
+  geom_point(aes(y = deaths, color = "deaths")) + 
+  scale_y_log10() + 
+  theme(legend.position = "bottom", 
+        axis.text.x = element_text(angle = 90)) + 
+  labs(title = "COVID19 in China", y =NULL)
+
+
+# Filters and plots the Hubei province
+province <- "Hubei"
+global_by_province %>% 
+  filter(Province_State == province) %>% 
+  filter(cases > 0) %>% 
+  ggplot(aes(x = date, y = cases)) + 
+  geom_line(aes(color = "cases")) + 
+  geom_point(aes(color = "cases")) + 
+  geom_line(aes(y = deaths, color = "deaths")) + 
+  geom_point(aes(y = deaths, color = "deaths")) + 
+  scale_y_log10() + 
+  theme(legend.position = "bottom", 
+        axis.text.x = element_text(angle = 90)) + 
+  labs(title = str_c("COVID19 in ", province), y =NULL)
+```
+
+
+## NEW Cases and Deaths in China and Hubei
+
+The second set of plots is similar to the first set, but instead I used "New" cases and deaths, to reveal more meaning behind the data and the rate at which Covid was spreading. While these plots show some greater fluctuation than the previous versions, the China plot still reveals two waves, while Hubei doesn't. In fact, we see new_deaths flatten to zero for roughly 2.5 years. This speaks to possible circumstances such as political motivation or data collection issues mentioned above. 
+
+```{r visualize_new_global_data}
+
+# Adding new_cases and new_deaths columns for Province and China dataframes.
+global_by_province <- global_by_province %>%
+  mutate(new_cases = cases - lag(cases),
+         new_deaths = deaths - lag(deaths))
+global_totals_china <- global_totals_china %>%
+  mutate(new_cases = cases - lag(cases),
+         new_deaths = deaths - lag(deaths))
+
+
+# Plotting new_cases vs new_deaths in China
+global_totals_china %>% 
+  ggplot(aes(x = date, y = new_cases)) + 
+  geom_line(aes(color = "new_cases")) + 
+  geom_point(aes(color = "new_cases")) + 
+  geom_line(aes(y = new_deaths, color = "new_deaths")) + 
+  geom_point(aes(y = new_deaths, color = "new_deaths")) + 
+  scale_y_log10() + 
+  theme(legend.position = "bottom", 
+        axis.text.x = element_text(angle = 90)) + 
+  labs(title = "COVID19 in China", y =NULL)
+
+
+# Filters and plots new_cases vs new_deaths for the Hubei province
+province <- "Hubei"
+global_by_province %>% 
+  filter(Province_State == province) %>% 
+  ggplot(aes(x = date, y = new_cases)) + 
+  geom_line(aes(color = "new_cases")) + 
+  geom_point(aes(color = "new_cases")) + 
+  geom_line(aes(y = new_deaths, color = "new_deaths")) + 
+  geom_point(aes(y = new_deaths, color = "new_deaths")) + 
+  scale_y_log10() + 
+  theme(legend.position = "bottom", 
+        axis.text.x = element_text(angle = 90)) + 
+  labs(title = str_c("COVID19 in ", province), y =NULL)
+```
+
+
+## Covid Risk Analysis
+
+I wanted to perform some analysis around the highest and lowest cases and deaths per thousand by Province. I limited the results to the top 10 of each, to get a good snapshot of what the data would reveal. Three of the four calculations were interesting, but didn't provide any further insight we could use to draw a conclusion. However, lowest cases per thousand revealed that ALL of the top 10 lowest provinces were located in China. One could assume that perhaps China was reporting differently or treating Covid differently than other countries, if they possess all of the provinces in the top 10 lowest cases per thousand.
+
+``` {r analyze_data}
+
+# Aggregating Covid totals by Province and calculating cases and deaths per thousand
+# Also removes provinces with no cases recorded or missing Population data
+global_by_province_totals <- global_by_province %>% 
+  group_by(Province_State) %>% 
+  summarize(deaths = max(deaths), cases = max(cases), 
+            Population = max(Population), 
+            cases_per_thou = 1000 * cases / Population, 
+            deaths_per_thou = 1000 * deaths / Population) %>%
+  filter(cases > 0, Population > 0)
+
+# 10 provinces with lowest deaths per thousand
+global_by_province_totals %>%
+  slice_min(deaths_per_thou, n = 10) %>%
+  select(deaths_per_thou, cases_per_thou, everything())
+
+# 10 provinces with highest deaths per thousand
+global_by_province_totals %>%
+  slice_max(deaths_per_thou, n = 10) %>%
+  select(deaths_per_thou, cases_per_thou, everything())
+
+# 10 provinces with lowest cases per thousand
+global_by_province_totals %>% 
+  slice_min(cases_per_thou, n = 10) %>%
+  select(cases_per_thou, deaths_per_thou, everything())
+
+# 10 provinces with highest cases per thousand
+global_by_province_totals %>% 
+  slice_max(cases_per_thou, n = 10) %>%
+  select(cases_per_thou, deaths_per_thou, everything())
+```
+
+## Linear Model Predicting Deaths Per Thousand by Cases Per Thousand
+
+I decided to use a linear model to determine the relationship between cases per thousand and whether it was a good predictor of deaths per thousand. While one might assume this would be the case, the data was rather sporadic. The predicted values showed an uptrend and a positive correlation between cases per thousand and deaths per thousand. However, upon examining the real data points, there are many outliers above and below our predicted line. This points to either a difference in reporting, but also some expected variance considering our y-axis is only from roughly 0 to 4 deaths per thousand. 
+
+```{r model_data}
+# linear model - deaths per thou as a function of cases per thou
+mod <- lm(deaths_per_thou ~ cases_per_thou, data = global_by_province_totals)
+summary(mod)
+
+global_by_prov_w_pred <- global_by_province_totals %>% mutate(pred = predict(mod))
+
+global_by_prov_w_pred %>%
+  ggplot() +
+  geom_point(aes(x = cases_per_thou, y = deaths_per_thou), color = "blue") +
+  geom_point(aes(x = cases_per_thou, y = pred), color = "red") +
+  labs(
+    title = "Actual vs Predicted Deaths per Thousand (Global Provinces)",
+    x = "Cases per Thousand",
+    y = "Deaths per Thousand"
+  )
+```
+
+## Conclusion - Differences in Reporting, Political Motivations, and Bias
+
+In conclusion, upon looking at the global data for Covid19 and more specifically the data for China and the Hubei province, there is more than likely a good amount of differences in reporting in the Chinese reporting in the Johns Hopkins global data. Covid19 came out of nowhere, and there was no time to establish standards or best practices for data collection or reporting. This likely lead to most if not all countries collecting and reporting numbers differently. 
+
+Moreover, there is likely political motivations behind the numbers that were being reported. China was in the spotlight during Covid because some had surmised that it started in a lab in Wuhan. This was the motivation behind my plotting and examination of the Hubei province, as that is where Wuhan is located. When I saw that their reporting for roughly 2.5 years contained no new deaths I found it odd, but there wouldn't have been motivation by China to accurately report new deaths if they were already being accused of exposing Covid to the public. 
+
+Lastly, there is some inherent bias on my part as I am a citizen of the US, which hasn't always been friendly with China especially during Covid times. The US heavily reported on the possibility of a Wuhan lab leak, leading to bias on my part in looking at the Hubei province specifically. However, I feel I mitigated this bias with my further analysis of the 10 highest and lowest cases and deaths per thousand by province. Upon seeing the top 10 lowest cases per thousand all be China provinces, it is fair to assume that the reporting of data was at the very least unique, if not somewhat fabricated or inaccurate to a degree. 
+
+
+## Session Info 
+
+Displaying session info as instructed.
+```{r sessionInfo}
+sessionInfo()
+```
+
+
+
+
