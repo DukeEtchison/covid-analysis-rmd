@@ -13,6 +13,10 @@ library(lubridate)
 
 ## Covid19 Data - Collected by Johns Hopkins
 
+# Question of interest
+Is it likely that there was a difference in the way that China, 
+and more specifically the Hubei province reported Covid19 data, given the Wuhan lab leak theory?
+
 ```{r get_covid_data}
 url_in <- "https://raw.githubusercontent.com/CSSEGISandData/COVID-19/master/csse_covid_19_data/csse_covid_19_time_series/"
 file_names <- c(
@@ -273,7 +277,7 @@ global_by_prov_w_pred %>%
 
 In conclusion, upon looking at the global data for Covid19 and more specifically the data for China and the Hubei province, there is more than likely a good amount of differences in reporting in the Chinese reporting in the Johns Hopkins global data. Covid19 came out of nowhere, and there was no time to establish standards or best practices for data collection or reporting. This likely lead to most if not all countries collecting and reporting numbers differently. 
 
-Moreover, there is likely political motivations behind the numbers that were being reported. China was in the spotlight during Covid because some had surmised that it started in a lab in Wuhan. This was the motivation behind my plotting and examination of the Hubei province, as that is where Wuhan is located. When I saw that their reporting for roughly 2.5 years contained no new deaths I found it odd, but there wouldn't have been motivation by China to accurately report new deaths if they were already being accused of exposing Covid to the public. 
+Moreover, there is likely political motivations behind the numbers that were being reported. China was in the spotlight during Covid because some had surmised that it started in a lab in Wuhan. This was the motivation behind my plotting and examination of the Hubei province, as that is where Wuhan is located. When I saw that their reporting for roughly 2.5 years contained no new deaths I found it odd, but there wouldn't have been motivation by China to accurately report new deaths if they were already being accused of exposing Covid to the public. The absence of a second wave in 2022 was also evidence that reporting was skewed in some manner. 
 
 Lastly, there is some inherent bias on my part as I am a citizen of the US, which hasn't always been friendly with China especially during Covid times. The US heavily reported on the possibility of a Wuhan lab leak, leading to bias on my part in looking at the Hubei province specifically. However, I feel I mitigated this bias with my further analysis of the 10 highest and lowest cases and deaths per thousand by province. Upon seeing the top 10 lowest cases per thousand all be China provinces, it is fair to assume that the reporting of data was at the very least unique, if not somewhat fabricated or inaccurate to a degree. 
 
